@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PMNP HCSC Convergence Analytics Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen font-sans">
+
+    <header class="bg-slate-800 border-b border-slate-700 shadow-md sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap justify-between items-center gap-4">
+            <div>
+                <h1 class="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+                    📊 PMNP HCSC Convergence Dashboard
+                </h1>
+                <p class="text-xs text-slate-400 mt-0.5">Tubod Convergence Tracker Dashboard (Anonymized Aggregate View)</p>
+            </div>
+            
+            <div class="flex items-center gap-3">
+                <label for="brgyFilter" class="text-sm font-medium text-slate-300">Target Area:</label>
+                <select id="brgyFilter" disabled class="bg-slate-950 border border-slate-600 rounded-md px-3 py-1.5 text-sm font-semibold text-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50 transition">
+                    <option value="Global">Loading System Data...</option>
+                </select>
+                <span id="dbStatus" class="text-xs font-bold text-amber-400 animate-pulse bg-slate-950/50 px-2 py-1 rounded border border-slate-800">Connecting</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow flex flex-col justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Surveyed Households</span>
+                <div class="flex items-baseline justify-between mt-2">
+                    <span id="totHHCount" class="text-3xl font-extrabold text-white">0</span>
+                    <span class="text-xs text-slate-500 font-mono">HH Count</span>
+                </div>
+            </div>
+            <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow flex flex-col justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-pink-400">Maternal Convergence Rate</span>
+                <div class="flex items-baseline justify-between mt-2">
+                    <span id="matConvRate" class="text-3xl font-extrabold text-pink-500">0%</span>
+                    <span class="text-xs text-pink-300/60 bg-pink-950/50 px-1.5 py-0.5 rounded border border-pink-900/30">ANC / MMS</span>
+                </div>
+            </div>
+            <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow flex flex-col justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-purple-400">Postpartum Integration Rate</span>
+                <div class="flex items-baseline justify-between mt-2">
+                    <span id="ppConvRate" class="text-3xl font-extrabold text-purple-500">0%</span>
+                    <span class="text-xs text-purple-300/60 bg-purple-950/50 px-1.5 py-0.5 rounded border border-purple-900/30">Facility / PNC</span>
+                </div>
+            </div>
+            <div class="bg-slate-800 p-4 rounded-xl border border-slate-700 shadow flex flex-col justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider text-cyan-400">WASH Convergence Performance</span>
+                <div class="flex items-baseline justify-between mt-2">
+                    <span id="envConvRate" class="text-3xl font-extrabold text-cyan-500">0%</span>
+                    <span class="text-xs text-cyan-300/60 bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-900/30">Water / Toilet</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 shadow flex flex-col h-80">
+                <h3 class="text-sm font-semibold tracking-wide text-pink-400 mb-3 flex items-center gap-2">
+                    🤰 Maternal & Postpartum Performance Tracking
+                </h3>
+                <div class="relative flex-1 w-full h-full">
+                    <canvas id="canvasMaternalBar"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 shadow flex flex-col h-80">
+                <h3 class="text-sm font-semibold tracking-wide text-amber-400 mb-3 flex items-center gap-2">
+                    👶 Child Health, Immunity & Nutritional Metrics
+                </h3>
+                <div class="relative flex-1 w-full h-full">
+                    <canvas id="canvasChildBar"></canvas>
+                </div>
+            </div>
+
+            <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 shadow flex flex-col h-80 lg:col-span-2">
+                <h3 class="text-sm font-semibold tracking-wide text-cyan-400 mb-3 flex items-center gap-2">
+                    🚰 WASH Access & Social Behavior Change (SBC) Participation
+                </h3>
+                <div class="relative flex-1 w-full h-full">
+                    <canvas id="canvasHHBar"></canvas>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let dashboardData = {};
+        let matChart, childChart, hhChart;
+
+        // Configuration adjustments for dark UI charts text colors
+        Chart.defaults.color = '#94a3b8';
+        Chart.defaults.borderColor = '#334155';
+
+        // 1. Fetch JSON Aggregate File
+        fetch('summary_stats.json')
+            .then(res => {
+                if(!res.ok) throw new Error("Data Source Network Exception");
+                return res.json();
+            })
+            .then(data => {
+                dashboardData = data;
+                
+                // Update Badge Component UI
+                const statusBadge = document.getElementById('dbStatus');
+                statusBadge.textContent = "Secure Core Active";
+                statusBadge.className = "text-xs font-bold text-emerald-400 bg-emerald-950/60 px-2 py-1 rounded border border-emerald-800 animate-none";
+                
+                buildBarangayDropdown();
+                renderDashboard("Global"); // Loads Municipal Aggregated View initially
+            })
+            .catch(err => {
+                const statusBadge = document.getElementById('dbStatus');
+                statusBadge.textContent = "Source Error";
+                statusBadge.className = "text-xs font-bold text-red-400 bg-red-950/60 px-2 py-1 rounded border border-red-800 animate-none";
+                console.error("Dashboard Pipeline Fetch Exception: ", err);
+            });
+
+        // 2. Populate Barangay Dropdown Menu options
+        function buildBarangayDropdown() {
+            const picker = document.getElementById('brgyFilter');
+            picker.innerHTML = '<option value="Global">-- All Barangays (Municipal View) --</option>';
+            
+            Object.keys(dashboardData).forEach(brgy => {
+                if(brgy !== "Global") {
+                    picker.innerHTML += `<option value="${brgy}">${brgy}</option>`;
+                }
+            });
+            picker.disabled = false;
+            picker.addEventListener('change', (e) => {
+                // If selection is cleared or invalid, fall back to "Global" aggregates
+                const selection = e.target.value || "Global";
+                renderDashboard(selection);
+            });
+        }
+
+        // 3. Main Scoring and Chart Render Pipeline Engine
+        function renderDashboard(key) {
+            // Safe fallbacks to Global if target is empty, missing, or omitted
+            const targetKey = (key && dashboardData[key]) ? key : "Global";
+            const metrics = dashboardData[targetKey];
+
+            // Primary Metrics Card update bindings
+            document.getElementById('totHHCount').textContent = metrics.totalHH.toLocaleString();
+            
+            // Percentage Convergence Calculation blocks
+            const matRate = metrics.totalPregnant > 0 ? Math.round(((metrics.ancCheckup + metrics.ironFolic + metrics.tetanusImm) / (metrics.totalPregnant * 3)) * 100) : 0;
+            document.getElementById('matConvRate').textContent = matRate + "%";
+
+            const ppRate = metrics.totalPostpartum > 0 ? Math.round(((metrics.facilityDelivery + metrics.pnc) / (metrics.totalPostpartum * 2)) * 100) : 0;
+            document.getElementById('ppConvRate').textContent = ppRate + "%";
+
+            const handwashCount = metrics.Handwashing || 0;
+            const envRate = metrics.totalHH > 0 ? Math.round(((metrics.waterPass + handwashCount + metrics.toiletPass) / (metrics.totalHH * 3)) * 100) : 0;
+            document.getElementById('envConvRate').textContent = envRate + "%";
+
+            // --- Chart Renderer 1: Maternal / Postpartum Indicators Graph ---
+            if (matChart) matChart.destroy();
+            matChart = new Chart(document.getElementById('canvasMaternalBar').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['ANC Checkups', 'Iron Folic', 'Tetanus Shot', 'Facility Delivery', 'PNC Checkup'],
+                    datasets: [{
+                        data: [metrics.ancCheckup, metrics.ironFolic, metrics.tetanusImm, metrics.facilityDelivery, metrics.pnc],
+                        backgroundColor: ['#f43f5e', '#f43f5e', '#f43f5e', '#a855f7', '#a855f7'],
+                        borderRadius: 6
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, grid: { color: '#1e293b' } }, x: { grid: { display: false } } }
+                }
+            });
+
+            // --- Chart Renderer 2: Children Health Indicators Graph ---
+            if (childChart) childChart.destroy();
+            childChart = new Chart(document.getElementById('canvasChildBar').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['Vit A', 'EBF (24h)', 'Immunization', 'Diet Diversity', 'OPT Weighed', 'Growth Mon.', 'Referral'],
+                    datasets: [{
+                        data: [metrics.vitA, metrics.ebf, metrics.immunization, metrics.mdd, metrics.opt, metrics.gm, metrics.referral],
+                        backgroundColor: '#f59e0b',
+                        borderRadius: 6
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, grid: { color: '#1e293b' } }, x: { grid: { display: false } } }
+                }
+            });
+
+            // --- Chart Renderer 3: WASH Infrastructure & SBC Track Performance ---
+            if (hhChart) hhChart.destroy();
+            hhChart = new Chart(document.getElementById('canvasHHBar').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['Safe Water Source', 'Handwashing Access', 'Sanitary Toilet Space', 'Attended SBC Sessions'],
+                    datasets: [{
+                        data: [metrics.waterPass, handwashCount, metrics.toiletPass, metrics.sbcPass],
+                        backgroundColor: '#06b6d4',
+                        borderRadius: 6
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, grid: { color: '#1e293b' } }, x: { grid: { display: false } } }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
